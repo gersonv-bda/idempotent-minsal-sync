@@ -11,7 +11,6 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 # ==========================================
 # 1. CONFIGURACIÓN Y REGISTRO (LOGGER)
 # ==========================================
-# Definimos el logger al principio para que esté disponible en TODO el script
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s',
@@ -22,7 +21,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Contratos de Datos: Lo que queremos en nuestra DB
+# Contratos de Datos
 DATA_CONTRACT = {
     'ANO_EGRESO': 'int64',
     'ID_PACIENTE': 'int64',
@@ -31,7 +30,7 @@ DATA_CONTRACT = {
     'SEXO': 'object'
 }
 
-# Traductor: Lo que viene en el CSV -> Lo que queremos
+# Traductor
 COLUMN_MAPPING = {
     'DIAG1': 'DIAGNOSTICO',
     'GRUPO_EDAD': 'GRUPO_EDAD',
@@ -58,21 +57,21 @@ def extract_year_from_path(path):
     return int(match.group(1))
 
 # ==========================================
-# 3. NÚCLEO ETL
+# 3. NÚCLEO ETL (REVISADO Y CORREGIDO)
 # ==========================================
 
 
 def process_etl(df, expected_year, threshold=0.5):
-    """Transformación con mapeo dinámico y limpieza de caracteres."""
+    """Transformación con mapeo dinámico y limpieza selectiva."""
     start_time = time.time()
 
-    # Normalizar encabezados (quitar espacios y poner en mayúsculas)
+    # Normalizar encabezados
     df.columns = df.columns.str.strip().str.upper()
 
     # A. Mapeo (Traducción)
     df = df.rename(columns=COLUMN_MAPPING)
 
-    # B. Generación de ID_PACIENTE (Correlativo para trazabilidad)
+    # B. Generación de ID_PACIENTE
     if 'ID_PACIENTE' not in df.columns:
         df['ID_PACIENTE'] = range(1, len(df) + 1)
 
@@ -85,27 +84,33 @@ def process_etl(df, expected_year, threshold=0.5):
     # Seleccionamos solo las columnas del contrato
     df = df[list(DATA_CONTRACT.keys())].copy()
 
-    # D. Limpieza de Ruido (*) y Tipado
-    # Filtro vectorizado de asteriscos
-    star_mask = (df.astype(str) ==
-                 '*').sum(axis=1) <= int(len(df.columns) * threshold)
-    df = df[star_mask].copy()
+    # D. LIMPIEZA QUIRÚRGICA (ELIMINADO EL RUIDO DE CARACTERES)
+    # Rellenamos nulos genuinos
+    df.fillna("NO INFORMADO", inplace=True)
 
+    # Solo limpiamos asteriscos o vacíos en columnas críticas para no dañar textos latinos
+    cols_criticas = ['DIAGNOSTICO', 'GRUPO_EDAD', 'ANO_EGRESO']
+
+    for col in cols_criticas:
+        if col in df.columns:
+            # Limpiamos solo espacios en blanco y convertimos a string con cuidado
+            df[col] = df[col].astype(str).str.strip()
+            # Reemplazamos el ruido específico (*) y las cadenas vacías reales
+            df[col] = df[col].replace(["*", ""], "NO INFORMADO")
+
+    # E. Tipado Final
     for col, dtype in DATA_CONTRACT.items():
         if dtype == 'int64':
             df[col] = pd.to_numeric(
                 df[col], errors='coerce').fillna(0).astype('int64')
-        else:
-            # Reparar caracteres latinos corruptos (ej: Tarapacá)
-            df[col] = df[col].astype(str).str.replace(
-                '', '?', regex=False).str.strip()
+        # Las columnas 'object' se quedan como están tras la limpieza previa
 
-    # E. Validación de Consistencia de Año
+    # F. Validación de Consistencia de Año
     if not df.empty:
         most_freq_year = df['ANO_EGRESO'].mode()[0]
         if most_freq_year != expected_year:
             raise ValueError(
-                f"Inconsistencia: Archivo dice {expected_year} pero datos indican {most_freq_year}")
+                f"Inconsistencia: Archivo {expected_year} vs Datos {most_freq_year}")
 
     duration = time.time() - start_time
     logger.info(
@@ -118,12 +123,12 @@ def process_etl(df, expected_year, threshold=0.5):
 
 
 def save_to_db(df, engine, table):
-    """Inserción transaccional con barra de progreso segura."""
+    """Inserción transaccional con barra de progreso."""
     if df.empty:
         return
 
     total_rows = len(df)
-    chunk_size = 5000  # Tamaño seguro para SQLite
+    chunk_size = 5000
 
     try:
         with engine.begin() as conn:
@@ -135,7 +140,7 @@ def save_to_db(df, engine, table):
         logger.info(
             f"Persistencia completada: {total_rows} registros en '{table}'")
     except SQLAlchemyError as e:
-        logger.critical(f"Fallo en DB. Rollback ejecutado. Error: {e}")
+        logger.critical(f"Fallo en DB. Error: {e}")
         raise
 
 # ==========================================
@@ -153,13 +158,15 @@ if __name__ == "__main__":
         table_name = validate_table_name(args.table)
         target_year = extract_year_from_path(args.file)
 
-        # Infraestructura de DB
-        db_path = os.path.join(os.path.dirname(
-            __file__), "..", "data", "processed", "salud_chile.db")
+        # Configuración de ruta dinámica para WSL
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        db_path = os.path.abspath(os.path.join(
+            script_dir, "..", "data", "processed", "salud_chile.db"))
         os.makedirs(os.path.dirname(db_path), exist_ok=True)
+
         engine = create_engine(f"sqlite:///{db_path}")
 
-        # Idempotencia: ¿Ya cargamos este año?
+        # Idempotencia
         exists = False
         try:
             with engine.connect() as c:
@@ -168,20 +175,18 @@ if __name__ == "__main__":
                 exists = c.execute(
                     query, {"y": target_year}).fetchone() is not None
         except OperationalError:
-            pass  # La tabla no existe, es la primera carga
+            pass
 
         if exists:
             logger.warning(
                 f"Año {target_year} ya detectado en DB. Operación cancelada.")
         else:
-            # Carga con autodetección de separador (; o ,)
+            # Carga con codificación original correcta
             raw_df = pd.read_csv(args.file, sep=None,
                                  engine='python', encoding='latin-1')
-
             clean_df = process_etl(raw_df, target_year)
             save_to_db(clean_df, engine, table_name)
 
-            # Resumen final en consola
             with engine.connect() as c:
                 res = c.execute(text(
                     f"SELECT ANO_EGRESO, COUNT(*) FROM {table_name} GROUP BY ANO_EGRESO")).fetchall()
@@ -189,5 +194,4 @@ if __name__ == "__main__":
                 print(pd.DataFrame(res, columns=['Año', 'Registros']))
 
     except Exception as e:
-        # Aquí es donde antes fallaba por el NameError. Ahora el logger es global.
         logger.critical(f"PIPELINE FALLIDO: {e}")
