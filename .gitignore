@@ -1,0 +1,19 @@
+# Entorno Virtual
+venv/
+__pycache__/
+*.py[cod]
+
+# Datos (NUNCA subir datos raw o bases de datos grandes a Git)
+data/raw/
+data/processed/salud_chile.db
+
+# Logs
+logs/
+*.log
+
+# Configuraciones de IDE (VS Code)
+.vscode/
+
+# Archivos del sistema
+.DS_Store
+Thumbs.db
