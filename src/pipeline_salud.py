@@ -15,7 +15,7 @@ logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s',
     handlers=[
-        logging.FileHandler("pipeline_minsal.log"),
+        logging.FileHandler("logs/pipeline_minsal.log"),
         logging.StreamHandler()
     ]
 )
