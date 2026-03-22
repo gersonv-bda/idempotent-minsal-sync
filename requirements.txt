@@ -1,8 +1,11 @@
-greenlet==3.3.2
-numpy==2.4.3
-pandas==3.0.1
-python-dateutil==2.9.0.post0
-six==1.17.0
-SQLAlchemy==2.0.48
-tqdm==4.67.3
-typing_extensions==4.15.0
+# --- Core Data Tools ---
+pandas>=2.0.0
+SQLAlchemy>=2.0.0
+tqdm>=4.66.0
+
+# --- Visualization ---
+matplotlib>=3.8.0
+seaborn>=0.13.0
+
+# --- Infrastructure ---
+ipykernel  # Necesario para correr el Notebook en VS Code/Jupyter
