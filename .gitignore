@@ -5,6 +5,8 @@ __pycache__/
 
 # Datos (NUNCA subir datos raw o bases de datos grandes a Git)
 data/raw/
+data/archive/
+exports/
 data/processed/salud_chile.db
 
 # Logs
