@@ -9,3 +9,6 @@ seaborn>=0.13.0
 
 # --- Infrastructure ---
 ipykernel  # Necesario para correr el Notebook en VS Code/Jupyter
+
+# --- Automation & Pipeline ---
+watchdog>=4.0.0

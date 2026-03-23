@@ -1,32 +1,36 @@
-# 🏥 Pipeline de Datos: Egresos Hospitalarios MINSAL Chile (ETL + EDA)
+# 🏥 Pipeline de Datos: Egresos Hospitalarios MINSAL Chile (ETL Automático + SQL Data Mart)
 
 ![Python](https://img.shields.io/badge/python-3.12-blue.svg)
 ![Pandas](https://img.shields.io/badge/pandas-3.0.1-orange.svg)
 ![SQLAlchemy](https://img.shields.io/badge/sqlalchemy-2.0.48-red.svg)
+![Watchdog](https://img.shields.io/badge/watchdog-Event%20Driven-green.svg)
 
 ## 📋 Descripción
 
-Este proyecto implementa un **Pipeline ETL (Extraction, Transformation, Loading)** transaccional e idempotente para consolidar los registros anuales de egresos hospitalarios del Ministerio de Salud (MINSAL) de Chile entre 2018 y 2020. El objetivo es centralizar datos crudos, limpios y validados en una base de datos SQLite para análisis epidemiológicos y de gestión.
+Este proyecto implementa un **Pipeline ETL (Extraction, Transformation, Loading)** automatizado y orientado a eventos (Event-Driven) para procesar los registros de egresos hospitalarios del Ministerio de Salud (MINSAL) de Chile. Evolucionado de un script estático a un ecosistema dinámico, el sistema "escucha" la llegada de nuevos archivos, los limpia, actualiza un Data Mart en SQLite y genera reportes ejecutivos listos para la toma de decisiones.
 
 ## ⭐ Características Destacadas
 
-* **ETL Resiliente:** Procesa archivos CSV con diferentes encodings (`utf-8`, `latin-1`) y separadores (`,` o `;`).
-* **Calidad de Datos Estricta:** Implementa un **"Contrato de Datos"** que valida esquemas, tipos y filtra registros ruidosos (caracteres `*` o ``) antes de la carga.
-* **Persistencia Transaccional:** Utiliza `SQLAlchemy` con `engine.begin()` para asegurar operaciones atómicas (**rollback automático** en caso de error).
-* **Idempotencia:** Evita la duplicidad de datos al verificar la existencia de registros anuales antes del procesamiento.
-* **Maestro de Carga (`batch_loader`):** Orquesta la carga secuencial de múltiples años automáticamente.
-* **EDA Incluido:** Contiene un Notebook de análisis exploratorio para obtener métricas clave inmediatas.
+* **Procesamiento Autónomo (Watcher):** Utiliza `Watchdog` para monitorear directorios de forma recursiva, detonando el pipeline automáticamente al detectar nuevos archivos CSV.
+* **Capa de Inteligencia (Data Mart):** Arquitectura SQL pura (`update_data_mart.sql`) que transforma cientos de miles de registros crudos en agregaciones regionales anuales.
+* **Entregables Automáticos:** Generación de un reporte estratégico final (`exports/reporte_ejecutivo_minsal.csv`) al concluir el ciclo de carga.
+* **Ciclo de Vida de Datos:** Gestión automatizada de archivos, moviendo los datos procesados a una bóveda histórica (`data/archive/`) para mantener el entorno limpio.
+* **Calidad y Resiliencia:** Contratos de datos estrictos, manejo de encodings complejos (`latin-1`) y persistencia transaccional (rollback automático) mediante SQLAlchemy.
 
 ## 🛠️ Estructura del Proyecto
 
 ```text
 ├── data/
-│   ├── raw/                 # Datos originales (Ignorados por Git)
-│   └── processed/           # Base de datos SQLite consolidada (Ignorada por Git)
+│   ├── raw/                 # Zona de aterrizaje para nuevos CSV (Monitoreada)
+│   ├── archive/             # Bóveda histórica de CSVs procesados (Ignorada por Git)
+│   └── processed/           # Base de datos SQLite y Data Mart (Ignorada por Git)
+├── exports/                 # Reportes ejecutivos generados automáticamente
 ├── notebooks/               # Análisis Exploratorio de Datos (EDA)
-├── src/                     # Código fuente del Pipeline (ETL)
-│   ├── pipeline_salud.py    # Core del Pipeline
-│   └── batch_loader.py      # Orquestador Maestro
+├── src/                     # Código fuente del Pipeline
+│   ├── pipeline_salud.py    # Core del motor ETL
+│   ├── watcher.py           # Centinela de automatización (Event Handler)
+│   ├── batch_loader.py      # Orquestador de cargas masivas históricas
+│   └── sql/                 # Lógica de negocio (Data Mart y Reportes)
 ├── requirements.txt         # Dependencias
 └── README.md                # Esta guía
 ```
@@ -34,46 +38,36 @@ Este proyecto implementa un **Pipeline ETL (Extraction, Transformation, Loading)
 ## 🚀 Cómo Empezar
 
 ### Prerrequisitos
-* **Python 3.12+**
-* Acceso a los archivos CSV de egresos del MINSAL (ver sección Datos).
+- Python 3.12+
 
 ### Instalación
-
-1.  **Clona el repositorio:**
+Clona el repositorio y activa el entorno virtual:
 ```bash
-    git clone https://github.com/tu-usuario/proyecto_minsal_chile.git
-    cd proyecto_minsal_chile
+git clone https://github.com/tu-usuario/proyecto_minsal_chile.git
+cd proyecto_minsal_chile
+python3 -m venv venv 
+source venv/bin/activate
 ```
 
-2.  **Crea y activa el entorno virtual:**
+Instala las dependencias:
 ```bash
-    python3 -m venv venv 
-    source venv/bin/activate
+pip install -r requirements.txt
 ```
 
-3.  **Instala las dependencias:**
+### Uso: El Modo Automático
+Inicia el centinela en tu terminal:
 ```bash
-    pip install -r requirements.txt
+python src/watcher.py
 ```
-
-### Uso
-
-1. Coloca los archivos CSV crudos en `data/raw/` siguiendo la estructura esperada (ej: `data/raw/EGRESOS_2020/archivo.csv`).
-
-2. **Ejecuta el cargador maestro** para procesar todos los años automáticamente:
-    python src/batch_loader.py
-
-3. Revisa los logs en `logs/pipeline_minsal.log` para confirmar el éxito de la operación.
+1. Arrastra cualquier archivo CSV del MINSAL a la carpeta `data/raw/` (incluso dentro de subcarpetas)
+2. Observa la terminal: el sistema procesará los datos, actualizará la base de datos y dejará un archivo consolidado en la carpeta `exports/`
+3. El CSV original se moverá a `data/archive/`
 
 ## 📊 Análisis Exploratorio (EDA)
-
-Una vez completada la carga, abre el notebook en `notebooks/01_eda_egresos_minsal.ipynb` para visualizar métricas clave como:
-* Total de egresos por año.
-* Distribución demográfica (Grupo Etario).
-* Top 5 de diagnósticos más frecuentes.
+El proyecto incluye un notebook en `notebooks/01_eda_egresos_minsal.ipynb` para profundizar en el análisis estadístico de los datos consolidados.
 
 ## 👤 Autor
-* **Gerson A. Vázquez** - [Mi GitHub](https://github.com/gersonv-bda)
+**Gerson A. Vázquez** - [Mi GitHub](https://github.com/gersonv-bda)
 
 ---
 *Este proyecto es una simulación de ingeniería de datos y no representa un producto oficial del MINSAL.*
